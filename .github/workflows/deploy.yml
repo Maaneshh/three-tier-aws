@@ -3,7 +3,7 @@ name: Build and Deploy
 on:
   push:
     branches: [main]
-    paths: ["three-tier/app/**"]
+    paths: ["app/**"]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
 
       - name: Build image
         run: |
-          docker build -t $ECR_REPO:${{ github.sha }} three-tier/app
+          docker build -t $ECR_REPO:${{ github.sha }} app
 
       - name: Trivy scan
         uses: aquasecurity/trivy-action@0.28.0
