@@ -1,0 +1,54 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches: [main]
+    paths: ["three-tier/app/**"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPO: three-tier-app
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build image
+        run: |
+          docker build -t $ECR_REPO:${{ github.sha }} three-tier/app
+
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.ECR_REPO }}:${{ github.sha }}
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Push image
+        run: |
+          REGISTRY=${{ steps.ecr.outputs.registry }}
+          docker tag $ECR_REPO:${{ github.sha }} $REGISTRY/$ECR_REPO:${{ github.sha }}
+          docker tag $ECR_REPO:${{ github.sha }} $REGISTRY/$ECR_REPO:latest
+          docker push $REGISTRY/$ECR_REPO:${{ github.sha }}
+          docker push $REGISTRY/$ECR_REPO:latest
+
+      - name: Deploy to ECS
+        run: |
+          aws ecs update-service --cluster three-tier-cluster --service three-tier-service --force-new-deployment
+          aws ecs wait services-stable --cluster three-tier-cluster --services three-tier-service
